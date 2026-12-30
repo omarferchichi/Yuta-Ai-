@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Plus,
   Shield,
+  SlidersHorizontal,
   Trash2,
   Volume2,
 } from 'lucide-react';
@@ -30,6 +31,8 @@ import {
   rolePermissionAudit,
   slugifyChannelName,
 } from '../lib/blueprint';
+import { countChannelCustomizations } from '../lib/channelSettings';
+import { ChannelStudioModal } from './ChannelStudioModal';
 
 interface BlueprintEditorProps {
   blueprint: ServerBlueprint;
@@ -67,6 +70,7 @@ export function BlueprintEditor({
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleColor, setNewRoleColor] = useState('#5865F2');
   const [selectedRoleId, setSelectedRoleId] = useState<string>(blueprint.roles[0]?.id || '');
+  const [editingRoom, setEditingRoom] = useState<{ catId: string; catName: string; chId: string } | null>(null);
 
   const update = (patch: Partial<ServerBlueprint>) => {
     onChange({ ...blueprint, ...patch, updatedAt: new Date().toISOString() });
@@ -404,6 +408,26 @@ export function BlueprintEditor({
                           }`}
                         >
                           {ch.readOnly ? 'قراءة فقط' : 'مفتوحة للكتابة'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingRoom({ catId: cat.id, catName: cat.name, chId: ch.id })
+                          }
+                          aria-label={`تخصيص داخل غرفة ${ch.name}`}
+                          className={`h-8 px-2.5 rounded text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                            countChannelCustomizations(ch) > 0
+                              ? 'bg-[#7C3AED]/20 border-[#7C3AED]/50 text-violet-200 hover:bg-[#7C3AED]/30'
+                              : 'bg-[#0B0D14] border-white/10 text-slate-300 hover:text-white hover:border-[#5865F2]/60'
+                          }`}
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          <span>داخل الغرفة</span>
+                          {countChannelCustomizations(ch) > 0 && (
+                            <span className="px-1.5 py-0.2 rounded bg-violet-500 text-white text-[10px] tabular-nums">
+                              {countChannelCustomizations(ch)}
+                            </span>
+                          )}
                         </button>
                         <button
                           type="button"
@@ -763,6 +787,24 @@ export function BlueprintEditor({
           </div>
         </div>
       )}
+
+      {editingRoom &&
+        (() => {
+          const cat = blueprint.categories.find((c) => c.id === editingRoom.catId);
+          const ch = cat?.channels.find((item) => item.id === editingRoom.chId);
+          if (!cat || !ch) return null;
+          return (
+            <ChannelStudioModal
+              channel={ch}
+              categoryName={cat.name}
+              serverName={blueprint.name}
+              roles={blueprint.roles}
+              defaultWelcomeMessage={blueprint.welcomeMessage}
+              onSave={(updated) => updateChannel(cat.id, ch.id, updated)}
+              onClose={() => setEditingRoom(null)}
+            />
+          );
+        })()}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   Megaphone,
   MessageSquare,
   Shield,
+  SlidersHorizontal,
   Users,
   Volume2,
 } from 'lucide-react';
@@ -19,11 +20,15 @@ import {
   formatChannelDisplayName,
   rolePermissionAudit,
 } from '../lib/blueprint';
+import { countChannelCustomizations } from '../lib/channelSettings';
+import { ChannelExtrasPreview } from './ChannelExtrasPreview';
+import { ChannelStudioModal } from './ChannelStudioModal';
 
 interface DiscordPreviewProps {
   blueprint: ServerBlueprint;
   allBlueprints?: ServerBlueprint[];
   onSelectBlueprint?: (bp: ServerBlueprint) => void;
+  onUpdateBlueprint?: (next: ServerBlueprint) => void;
   onApplyClick: () => void;
   onEditClick?: () => void;
 }
@@ -57,6 +62,7 @@ export function DiscordPreview({
   blueprint,
   allBlueprints,
   onSelectBlueprint,
+  onUpdateBlueprint,
   onApplyClick,
   onEditClick,
 }: DiscordPreviewProps) {
@@ -66,6 +72,7 @@ export function DiscordPreview({
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [showRolesPane, setShowRolesPane] = useState(true);
   const [viewMode, setViewMode] = useState<'simulator' | 'sheet'>('simulator');
+  const [studioOpen, setStudioOpen] = useState(false);
 
   const stats = useMemo(() => calculateBlueprintStats(blueprint), [blueprint]);
 
@@ -427,13 +434,34 @@ export function DiscordPreview({
                 <span className="font-semibold text-[15px] text-white truncate font-latin">
                   {getCleanChannelLabel(activeChannel.channel)}
                 </span>
+                {activeChannel.channel.nsfw && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold shrink-0">
+                    18+
+                  </span>
+                )}
                 {activeChannel.channel.topic && (
                   <>
-                    <span className="text-white/15 shrink-0">|</span>
-                    <span dir="auto" className="text-xs text-[#949BA4] truncate">
+                    <span className="hidden sm:inline text-white/15 shrink-0">|</span>
+                    <span dir="auto" className="hidden sm:inline text-xs text-[#949BA4] truncate">
                       {activeChannel.channel.topic}
                     </span>
                   </>
+                )}
+                {onUpdateBlueprint && (
+                  <button
+                    type="button"
+                    dir="rtl"
+                    onClick={() => setStudioOpen(true)}
+                    className="ml-auto px-2.5 py-1.5 rounded-md bg-[#5865F2] hover:bg-[#4752C4] text-[11px] font-semibold text-white whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>تعديل داخل الغرفة</span>
+                    {countChannelCustomizations(activeChannel.channel) > 0 && (
+                      <span className="px-1 rounded bg-white/20 text-[10px] tabular-nums">
+                        {countChannelCustomizations(activeChannel.channel)}
+                      </span>
+                    )}
+                  </button>
                 )}
               </div>
 
@@ -495,12 +523,37 @@ export function DiscordPreview({
                   </div>
                 )}
 
-                {activeChannel.channel.name.toLowerCase().includes('welcome') && blueprint.welcomeMessage && (
-                  <div className="rounded-lg bg-[#2B2D31] p-4 border border-white/5">
-                    <div className="text-xs text-[#818CF8] font-semibold mb-1.5">رسالة الترحيب التلقائية</div>
-                    <p className="text-sm text-slate-200 leading-relaxed">{blueprint.welcomeMessage}</p>
-                  </div>
-                )}
+                {/* Custom Welcome Card & Room Add-ons */}
+                <ChannelExtrasPreview
+                  serverName={blueprint.name}
+                  welcomeCard={activeChannel.channel.welcomeCard}
+                  addons={activeChannel.channel.addons}
+                />
+
+                {/* Fallback simple blueprint welcome message if no custom welcomeCard yet */}
+                {!activeChannel.channel.welcomeCard?.enabled &&
+                  activeChannel.channel.name.toLowerCase().includes('welcome') &&
+                  blueprint.welcomeMessage && (
+                    <div className="rounded-lg bg-[#2B2D31] p-4 border border-white/5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs text-[#818CF8] font-semibold">
+                          رسالة الترحيب التلقائية
+                        </div>
+                        {onUpdateBlueprint && (
+                          <button
+                            type="button"
+                            onClick={() => setStudioOpen(true)}
+                            className="text-[11px] font-medium text-indigo-300 hover:text-indigo-200"
+                          >
+                            + تخصيص وإضافة صورة
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-sm text-slate-200 leading-relaxed">
+                        {blueprint.welcomeMessage}
+                      </p>
+                    </div>
+                  )}
 
                 {activeChannel.channel.name.toLowerCase().includes('role') && (
                   <div className="rounded-lg bg-[#2B2D31] p-4 border border-white/5 space-y-3">
@@ -676,6 +729,33 @@ export function DiscordPreview({
           </div>
         )}
       </div>
+
+      {studioOpen && activeChannel && onUpdateBlueprint && (
+        <ChannelStudioModal
+          channel={activeChannel.channel}
+          categoryName={activeChannel.category.name}
+          serverName={blueprint.name}
+          roles={blueprint.roles}
+          defaultWelcomeMessage={blueprint.welcomeMessage}
+          onSave={(updated) => {
+            onUpdateBlueprint({
+              ...blueprint,
+              updatedAt: new Date().toISOString(),
+              categories: blueprint.categories.map((cat) =>
+                cat.id === activeChannel.category.id
+                  ? {
+                      ...cat,
+                      channels: cat.channels.map((ch) =>
+                        ch.id === activeChannel.channel.id ? updated : ch,
+                      ),
+                    }
+                  : cat,
+              ),
+            });
+          }}
+          onClose={() => setStudioOpen(false)}
+        />
+      )}
     </div>
   );
 }

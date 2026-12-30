@@ -325,6 +325,7 @@ export async function applyBlueprintToGuild(
       if (ch.type !== 'voice') {
         if (ch.topic) chBody['topic'] = ch.topic.slice(0, 1024);
         if (ch.slowmodeSeconds) chBody['rate_limit_per_user'] = ch.slowmodeSeconds;
+        if (ch.nsfw) chBody['nsfw'] = true;
       } else if (ch.userLimit) {
         chBody['user_limit'] = ch.userLimit;
       }
@@ -339,8 +340,12 @@ export async function applyBlueprintToGuild(
       );
 
       if (chResp.ok) {
+        const createdCh = (await chResp.json().catch(() => null)) as { id?: string } | null;
         channelsCreated += 1;
         steps.push({ kind: 'channel', name: chName, status: 'created' });
+        if (createdCh?.id && ch.type !== 'voice' && ch.type !== 'forum') {
+          await postChannelExtras(createdCh.id, ch, guildData.name, botToken);
+        }
       } else if (
         chResp.status === 400 &&
         (ch.type === 'announcement' || ch.type === 'forum')
@@ -358,6 +363,7 @@ export async function applyBlueprintToGuild(
           },
         );
         if (fallbackResp.ok) {
+          const fallbackCh = (await fallbackResp.json().catch(() => null)) as { id?: string } | null;
           channelsCreated += 1;
           steps.push({
             kind: 'channel',
@@ -365,6 +371,9 @@ export async function applyBlueprintToGuild(
             status: 'created',
             message: 'تم الإنشاء كقناة نصية لأن وضع المجتمع (Community) غير مفعّل',
           });
+          if (fallbackCh?.id && ch.type === 'announcement') {
+            await postChannelExtras(fallbackCh.id, ch, guildData.name, botToken);
+          }
         } else {
           const errText = await fallbackResp.text().catch(() => '');
           steps.push({
@@ -393,4 +402,83 @@ export async function applyBlueprintToGuild(
     channelsCreated,
     steps,
   };
+}
+
+async function postChannelExtras(
+  channelId: string,
+  ch: ServerBlueprint['categories'][number]['channels'][number],
+  guildName: string,
+  botToken: string,
+): Promise<void> {
+  const safeHex = (hex?: string) => {
+    const parsed = parseInt((hex || '#5865F2').replace('#', ''), 16);
+    return Number.isFinite(parsed) ? parsed : 0x5865f2;
+  };
+  const isHttp = (u?: string) => Boolean(u && /^https?:\/\/\S+$/i.test(u));
+
+  // Welcome card preview message inside welcome room
+  if (ch.welcomeCard?.enabled) {
+    const embed: Record<string, unknown> = {
+      title: ch.welcomeCard.title || `أهلاً بك في ${guildName}!`,
+      description: (ch.welcomeCard.message || '')
+        .replaceAll('{server}', guildName)
+        .replaceAll('{memberCount}', '1')
+        .slice(0, 4000),
+      color: safeHex(ch.welcomeCard.accentColor),
+    };
+    if (isHttp(ch.welcomeCard.backgroundImageUrl)) {
+      embed['image'] = { url: ch.welcomeCard.backgroundImageUrl };
+    }
+    if (ch.welcomeCard.footerText) {
+      embed['footer'] = { text: ch.welcomeCard.footerText.slice(0, 200) };
+    }
+    await discordBotRequest(`/channels/${encodeURIComponent(channelId)}/messages`, botToken, {
+      method: 'POST',
+      body: JSON.stringify({ embeds: [embed] }),
+    }).catch(() => {});
+  }
+
+  // Room add-ons
+  for (const addon of (ch.addons || []).slice(0, 5)) {
+    if (addon.type === 'embed') {
+      const embed: Record<string, unknown> = {
+        description: (addon.content || '').slice(0, 4000),
+        color: safeHex(addon.color),
+      };
+      if (addon.title) embed['title'] = addon.title.slice(0, 256);
+      if (isHttp(addon.imageUrl)) embed['image'] = { url: addon.imageUrl };
+      if (addon.footerText) embed['footer'] = { text: addon.footerText.slice(0, 200) };
+      await discordBotRequest(`/channels/${encodeURIComponent(channelId)}/messages`, botToken, {
+        method: 'POST',
+        body: JSON.stringify({ embeds: [embed] }),
+      }).catch(() => {});
+    } else if (addon.type === 'message' && addon.content.trim()) {
+      await discordBotRequest(`/channels/${encodeURIComponent(channelId)}/messages`, botToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: addon.content.replaceAll('{server}', guildName).slice(0, 1900),
+        }),
+      }).catch(() => {});
+    } else if (addon.type === 'button_link' && addon.buttonLabel && isHttp(addon.buttonUrl)) {
+      await discordBotRequest(`/channels/${encodeURIComponent(channelId)}/messages`, botToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          content: (addon.content || addon.title || 'وصول سريع:').slice(0, 1900),
+          components: [
+            {
+              type: 1,
+              components: [
+                {
+                  type: 2,
+                  style: 5,
+                  label: addon.buttonLabel.slice(0, 80),
+                  url: addon.buttonUrl,
+                },
+              ],
+            },
+          ],
+        }),
+      }).catch(() => {});
+    }
+  }
 }

@@ -164,9 +164,9 @@ export function ConnectBotView({
       <div className="rounded-xl bg-[#121520] border border-white/10 p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold text-white">ربط حساب وبوت Discord</h2>
-            <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
-              يتم الربط بشكل آمن عبر Discord OAuth2 الرسمي دون طلب كلمة مرور أبداً. الموقع يجهز التصميم، والبوت ينفّذ إنشاء الأقسام والقنوات والأدوار داخل السيرفر بعد موافقتك.
+            <h2 className="text-lg font-semibold text-white">ربط حساب Discord وتفعيل البوت</h2>
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-2xl">
+              سجّل دخولك بأمان عبر Discord (لا نطلب كلمة مرورك أبداً)، ثم أضف البوت إلى سيرفرك ليقوم ببناء القنوات والأدوار تلقائياً.
             </p>
           </div>
           {connected && user ? (
@@ -183,32 +183,50 @@ export function ConnectBotView({
               type="button"
               onClick={handleDiscordConnect}
               disabled={connecting}
-              className="px-4 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#5865F2] hover:bg-[#4752C4] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              className="btn-brand-gradient px-5 py-2.5 rounded-lg text-xs font-semibold text-white disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
             >
-              {connecting ? 'جاري فتح نافذة Discord...' : 'Login with Discord'}
+              {connecting ? 'جاري فتح Discord...' : 'ربط حساب Discord'}
             </button>
           )}
         </div>
 
-        {/* Integration Checklist */}
+        {/* Simple 3-Step Guide for Ordinary Visitors */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="p-3.5 rounded-lg bg-[#0B0D14] border border-white/5 space-y-1">
-            <div className="text-slate-400">Discord OAuth2</div>
-            <div className={configStatus?.discordOAuthConfigured ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
-              {configStatus?.discordOAuthConfigured ? 'مهيأ وجاهز للربط' : 'يحتاج إعداد في Secrets'}
+          <div className={`p-3.5 rounded-xl border space-y-1 ${connected ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-[#0B0D14] border-white/10'}`}>
+            <div className="font-semibold text-white">1. اربط حسابك</div>
+            <div className={connected ? 'text-emerald-300' : 'text-slate-400'}>
+              {connected ? `متصل باسم ${user?.globalName || user?.username}` : 'اضغط «ربط حساب Discord» لعرض سيرفراتك.'}
             </div>
           </div>
-          <div className="p-3.5 rounded-lg bg-[#0B0D14] border border-white/5 space-y-1">
-            <div className="text-slate-400">Discord Bot Token</div>
-            <div className={configStatus?.discordBotConfigured ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
-              {configStatus?.discordBotConfigured ? 'جاهز للتنفيذ المباشر' : 'غير مضبوط بعد'}
+          <div className="p-3.5 rounded-xl bg-[#0B0D14] border border-white/10 space-y-1 flex flex-col justify-between gap-2">
+            <div>
+              <div className="font-semibold text-white">2. أضف البوت لسيرفرك</div>
+              <div className="text-slate-400 mt-0.5">حتى يملك البوت إذن إنشاء القنوات والأدوار.</div>
             </div>
+            {configStatus?.botInviteUrl && (
+              <a
+                href={configStatus.botInviteUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-indigo-300 hover:text-indigo-200 font-semibold"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>دعوة البوت الآن</span>
+              </a>
+            )}
           </div>
-          <div className="p-3.5 rounded-lg bg-[#0B0D14] border border-white/5 space-y-1">
-            <div className="text-slate-400">محرك الذكاء الاصطناعي</div>
-            <div className={configStatus?.geminiConfigured ? 'text-emerald-400 font-semibold' : 'text-amber-300 font-semibold'}>
-              {configStatus?.geminiConfigured ? 'متصل وجاهز للتوليد' : 'غير متصل'}
+          <div className="p-3.5 rounded-xl bg-[#0B0D14] border border-white/10 space-y-1 flex flex-col justify-between gap-2">
+            <div>
+              <div className="font-semibold text-white">3. طبّق تصميمك</div>
+              <div className="text-slate-400 mt-0.5">اختر السيرفر واضغط موافقة وسيتولى البوت الباقي.</div>
             </div>
+            <button
+              type="button"
+              onClick={onApplyClick}
+              className="text-right text-indigo-300 hover:text-indigo-200 font-semibold"
+            >
+              طبّق «{blueprint.name}» ←
+            </button>
           </div>
         </div>
 
@@ -264,7 +282,7 @@ export function ConnectBotView({
 
             <div>
               <div className="text-xs font-medium text-slate-400 mb-2">
-                السيرفرات التي تملك صلاحية إدارتها ({guilds.filter((g) => g.canManage).length})
+                سيرفراتك التي يمكنك إدارتها ({guilds.filter((g) => g.canManage).length})
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {guilds
@@ -281,9 +299,9 @@ export function ConnectBotView({
                       <button
                         type="button"
                         onClick={onApplyClick}
-                        className="text-[11px] text-indigo-300 hover:text-indigo-200 whitespace-nowrap shrink-0"
+                        className="text-[11px] font-semibold text-indigo-300 hover:text-indigo-200 whitespace-nowrap shrink-0"
                       >
-                        تطبيق التصميم
+                        طبّق هنا
                       </button>
                     </div>
                   ))}
@@ -292,42 +310,66 @@ export function ConnectBotView({
           </div>
         )}
 
-        {/* Redirect URI Setup Guide */}
-        <div className="pt-4 border-t border-white/10 space-y-2.5 text-xs text-slate-300">
-          <div className="font-semibold text-white flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#5865F2]" />
-            <span>خطوات تفعيل الربط الحقيقي في Discord Developer Portal</span>
+        {/* Collapsible Developer Setup (hidden from everyday users by default) */}
+        <details className="pt-4 border-t border-white/10 group">
+          <summary className="cursor-pointer list-none flex items-center justify-between gap-2 text-xs font-medium text-slate-400 hover:text-slate-200">
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#5865F2]" />
+              <span>إعدادات المطوّرين وحالة الربط (لصاحب الموقع فقط)</span>
+            </span>
+            <span className="text-[11px] text-slate-500 group-open:hidden">عرض التفاصيل</span>
+            <span className="text-[11px] text-slate-500 hidden group-open:inline">إخفاء</span>
+          </summary>
+
+          <div className="mt-4 space-y-3 text-xs text-slate-300">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="p-3 rounded-lg bg-[#0B0D14] border border-white/5">
+                <div className="text-slate-400">Discord OAuth2</div>
+                <div className={configStatus?.discordOAuthConfigured ? 'text-emerald-400 font-semibold mt-0.5' : 'text-amber-300 font-semibold mt-0.5'}>
+                  {configStatus?.discordOAuthConfigured ? 'مهيأ' : 'غير مضبوط'}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#0B0D14] border border-white/5">
+                <div className="text-slate-400">Discord Bot Token</div>
+                <div className={configStatus?.discordBotConfigured ? 'text-emerald-400 font-semibold mt-0.5' : 'text-amber-300 font-semibold mt-0.5'}>
+                  {configStatus?.discordBotConfigured ? 'مهيأ' : 'غير مضبوط'}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-[#0B0D14] border border-white/5">
+                <div className="text-slate-400">الذكاء الاصطناعي</div>
+                <div className={configStatus?.geminiConfigured ? 'text-emerald-400 font-semibold mt-0.5' : 'text-amber-300 font-semibold mt-0.5'}>
+                  {configStatus?.geminiConfigured ? 'متصل' : 'غير متصل'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#0B0D14] border border-white/10">
+              <code className="flex-1 text-[11px] font-mono text-indigo-300 truncate" dir="ltr">
+                {callbackUrl}
+              </code>
+              <button
+                type="button"
+                onClick={() => copyText('uri', callbackUrl)}
+                className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-200 flex items-center gap-1 shrink-0"
+              >
+                {copiedKey === 'uri' ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-400" />
+                    <span>تم النسخ</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span>نسخ</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <p className="text-slate-400 text-[11px]">
+              أضف رابط العودة أعلاه داخل Discord Developer Portal (<span className="font-latin">OAuth2 &gt; Redirects</span>)، والمتغيرات البيئية في لوحة الاستضافة.
+            </p>
           </div>
-          <ol className="list-decimal list-inside space-y-1.5 text-slate-400 leading-relaxed">
-            <li>أنشئ تطبيقاً جديداً في Discord Developer Portal ثم فعّل Bot و OAuth2.</li>
-            <li>أضف رابط العودة (Redirect URI) التالي في إعدادات OAuth2:</li>
-          </ol>
-          <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#0B0D14] border border-white/10">
-            <code className="flex-1 text-[11px] font-mono text-indigo-300 truncate" dir="ltr">
-              {callbackUrl}
-            </code>
-            <button
-              type="button"
-              onClick={() => copyText('uri', callbackUrl)}
-              className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-200 flex items-center gap-1 shrink-0"
-            >
-              {copiedKey === 'uri' ? (
-                <>
-                  <Check className="w-3 h-3 text-emerald-400" />
-                  <span>تم النسخ</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3 h-3" />
-                  <span>نسخ</span>
-                </>
-              )}
-            </button>
-          </div>
-          <p className="text-slate-400">
-            3. أضف المتغيرات <code className="font-mono text-slate-200">DISCORD_CLIENT_ID</code> و <code className="font-mono text-slate-200">DISCORD_CLIENT_SECRET</code> و <code className="font-mono text-slate-200">DISCORD_BOT_TOKEN</code> في لوحة <span className="text-slate-200">Settings &gt; Secrets</span>.
-          </p>
-        </div>
+        </details>
       </div>
 
       {/* Instant Export: discord.js v14 Script + JSON */}

@@ -9,6 +9,10 @@ import type {
   ServerBlueprint,
   ServerTypeId,
 } from '../types/discord.js';
+import {
+  sanitizeChannelAddons,
+  sanitizeWelcomeCard,
+} from './channelSettings.js';
 
 export const PERMISSION_BITS: Record<PermissionKey, bigint> = {
   CREATE_INSTANT_INVITE: 1n << 0n,
@@ -392,6 +396,7 @@ export function normalizeBlueprint(raw: Partial<ServerBlueprint>, fallbackType: 
                   typeof ch.userLimit === 'number' && ch.userLimit >= 0
                     ? Math.min(99, Math.round(ch.userLimit))
                     : 0,
+                nsfw: Boolean(ch.nsfw),
                 isPrivate: Boolean(ch.isPrivate ?? cat.isPrivate),
                 allowedRoles: Array.isArray(ch.allowedRoles)
                   ? ch.allowedRoles.map(String)
@@ -399,6 +404,8 @@ export function normalizeBlueprint(raw: Partial<ServerBlueprint>, fallbackType: 
                     ? cat.allowedRoles.map(String)
                     : undefined,
                 readOnly: Boolean(ch.readOnly ?? chType === 'announcement'),
+                welcomeCard: sanitizeWelcomeCard(ch.welcomeCard),
+                addons: sanitizeChannelAddons(ch.addons),
                 sampleMessages: Array.isArray(ch.sampleMessages) ? ch.sampleMessages.slice(0, 4) : undefined,
               };
             })
@@ -471,9 +478,33 @@ export function generateDiscordJsDeployScript(blueprint: ServerBlueprint): strin
           topic: ch.topic || '',
           readOnly: Boolean(ch.readOnly),
           isPrivate: Boolean(ch.isPrivate),
+          nsfw: Boolean(ch.nsfw),
           slowmodeSeconds: ch.slowmodeSeconds || 0,
           userLimit: ch.userLimit || 0,
           allowedRoles: ch.allowedRoles || [],
+          welcomeCard: ch.welcomeCard?.enabled
+            ? {
+                title: ch.welcomeCard.title,
+                message: ch.welcomeCard.message,
+                accentColor: ch.welcomeCard.accentColor,
+                showMemberAvatar: ch.welcomeCard.showMemberAvatar,
+                backgroundImageUrl: /^https?:\/\//i.test(ch.welcomeCard.backgroundImageUrl || '')
+                  ? ch.welcomeCard.backgroundImageUrl
+                  : '',
+                footerText: ch.welcomeCard.footerText || '',
+              }
+            : null,
+          addons: (ch.addons || []).map((a) => ({
+            type: a.type,
+            title: a.title || '',
+            content: a.content,
+            color: a.color || '#5865F2',
+            imageUrl: /^https?:\/\//i.test(a.imageUrl || '') ? a.imageUrl : '',
+            footerText: a.footerText || '',
+            buttonLabel: a.buttonLabel || '',
+            buttonUrl: a.buttonUrl || '',
+            reactions: a.reactions || [],
+          })),
         })),
       })),
     },
@@ -491,6 +522,10 @@ import {
   GatewayIntentBits,
   ChannelType,
   PermissionFlagsBits,
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
 } from 'discord.js';
 
 const BLUEPRINT = ${safeJson};
@@ -579,16 +614,46 @@ async function deploy() {
         });
       }
 
-      await guild.channels.create({
+      const createdCh = await guild.channels.create({
         name: ch.name,
         type: CHANNEL_TYPE_MAP[ch.type] ?? ChannelType.GuildText,
         parent: category.id,
         topic: ch.type === 'voice' ? undefined : ch.topic,
+        nsfw: ch.type === 'voice' ? false : Boolean(ch.nsfw),
         rateLimitPerUser: ch.slowmodeSeconds || 0,
         userLimit: ch.type === 'voice' ? ch.userLimit || 0 : undefined,
         permissionOverwrites: chOverwrites,
       });
       console.log(\`  + Channel: \${ch.name} (\${ch.type})\`);
+
+      // Send configured welcome card preview / room add-ons inside text channels
+      if (ch.type !== 'voice' && createdCh.isTextBased()) {
+        if (ch.welcomeCard) {
+          const embed = new EmbedBuilder()
+            .setTitle(ch.welcomeCard.title || 'مرحباً بك!')
+            .setDescription(ch.welcomeCard.message.replaceAll('{server}', guild.name).replaceAll('{memberCount}', String(guild.memberCount)))
+            .setColor(ch.welcomeCard.accentColor || '#5865F2');
+          if (ch.welcomeCard.backgroundImageUrl) embed.setImage(ch.welcomeCard.backgroundImageUrl);
+          if (ch.welcomeCard.footerText) embed.setFooter({ text: ch.welcomeCard.footerText });
+          await createdCh.send({ embeds: [embed] }).catch(() => {});
+        }
+        for (const addon of ch.addons || []) {
+          if (addon.type === 'embed') {
+            const embed = new EmbedBuilder().setDescription(addon.content).setColor(addon.color || '#5865F2');
+            if (addon.title) embed.setTitle(addon.title);
+            if (addon.imageUrl) embed.setImage(addon.imageUrl);
+            if (addon.footerText) embed.setFooter({ text: addon.footerText });
+            await createdCh.send({ embeds: [embed] }).catch(() => {});
+          } else if (addon.type === 'message' && addon.content) {
+            await createdCh.send({ content: addon.content.replaceAll('{server}', guild.name) }).catch(() => {});
+          } else if (addon.type === 'button_link' && addon.buttonLabel && addon.buttonUrl) {
+            const row = new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setLabel(addon.buttonLabel).setStyle(ButtonStyle.Link).setURL(addon.buttonUrl),
+            );
+            await createdCh.send({ content: addon.content || addon.title || 'رابط سريع:', components: [row] }).catch(() => {});
+          }
+        }
+      }
     }
   }
 

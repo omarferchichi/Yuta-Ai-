@@ -2,11 +2,13 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
+  Gamepad2,
   Image as ImageIcon,
   Layers,
   Lock,
   MessageSquareCode,
   ShieldCheck,
+  Terminal,
   Wand2,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
@@ -15,7 +17,7 @@ import { calculateBlueprintStats } from '../lib/blueprint';
 import type { ServerBlueprint } from '../types/discord';
 
 interface LandingPageProps {
-  onOpenWorkspace: (initialTab?: 'dashboard' | 'ai' | 'preview' | 'connect') => void;
+  onOpenWorkspace: (initialTab?: 'dashboard' | 'ai' | 'preview' | 'commands' | 'connect') => void;
   onSelectTemplate: (blueprint: ServerBlueprint) => void;
 }
 
@@ -166,25 +168,26 @@ export function LandingPage({ onOpenWorkspace, onSelectTemplate }: LandingPagePr
                 <button
                   type="button"
                   onClick={() => onOpenWorkspace('ai')}
-                  className="px-6 py-3 rounded-lg bg-[#5865F2] hover:bg-[#4752C4] text-sm font-semibold text-white transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
+                  className="btn-brand-gradient px-6 py-3 rounded-lg text-sm font-semibold text-white transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
-                  <span>Create Your Server</span>
+                  <span>أنشئ سيرفرك مجاناً</span>
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => onOpenWorkspace('connect')}
-                  className="px-6 py-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-sm font-medium text-white transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => onOpenWorkspace('commands')}
+                  className="px-6 py-3 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-sm font-medium text-white transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
-                  Login with Discord
+                  <Terminal className="w-4 h-4 text-indigo-300" />
+                  <span>أوامر البوت والألعاب</span>
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 pt-2">
-                <span>أكثر من 9 أنواع سيرفرات مدعومة</span>
+                <span>سهل الاستخدام للجميع</span>
                 <span aria-hidden="true">·</span>
                 <span>معاينة حية قبل التنفيذ</span>
                 <span aria-hidden="true">·</span>
-                <span>تصدير discord.js v14 جاهز</span>
+                <span>بدون الحاجة لأي خبرة برمجية</span>
               </div>
             </div>
           </div>
@@ -218,6 +221,35 @@ export function LandingPage({ onOpenWorkspace, onSelectTemplate }: LandingPagePr
                 <p className="text-sm text-slate-400 leading-relaxed">{step.text}</p>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* Bot Commands & Upcoming Mini-Games Preview */}
+        <section className="max-w-7xl mx-auto px-6 py-14 border-b border-white/5">
+          <div className="rounded-2xl bg-gradient-to-l from-[#171333] via-[#121526] to-[#121520] border border-indigo-400/20 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-2.5 max-w-2xl">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-indigo-300">
+                <Terminal className="w-4 h-4" />
+                <span>جديد: صانع أوامر البوت</span>
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <Gamepad2 className="w-4 h-4 text-violet-300" />
+                <span className="text-violet-300">قسم الألعاب (قريباً)</span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-bold text-white">
+                تحكّم بأوامر سيرفرك واختَر الألعاب القادمة
+              </h2>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                أضف أوامر مخصصة مثل <code dir="ltr" className="font-mono text-indigo-200">/rules</code> و<code dir="ltr" className="font-mono text-indigo-200">/welcome</code> و<code dir="ltr" className="font-mono text-indigo-200">/ticket</code> وجرّب رد البوت فوراً، مع معاينة 6 ألعاب تفاعلية قريباً لتختار منها ما تريد تفعيله.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenWorkspace('commands')}
+              className="btn-brand-gradient px-5 py-3 rounded-xl text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 self-start lg:self-center flex items-center gap-2"
+            >
+              <span>افتح أوامر البوت والألعاب</span>
+              <ArrowLeft className="w-4 h-4" />
+            </button>
           </div>
         </section>
 

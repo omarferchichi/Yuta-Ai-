@@ -57,6 +57,32 @@ export interface ChannelPermissionOverride {
   deny: PermissionKey[];
 }
 
+export type ChannelAddonType = 'embed' | 'message' | 'button_link' | 'auto_react';
+
+export interface ChannelWelcomeCard {
+  enabled: boolean;
+  title: string;
+  message: string; // supports {user}, {server}, {memberCount}
+  accentColor: string;
+  showMemberAvatar: boolean;
+  backgroundImageUrl?: string;
+  footerText?: string;
+}
+
+export interface ChannelAddonItem {
+  id: string;
+  type: ChannelAddonType;
+  title?: string;
+  content: string;
+  color?: string;
+  imageUrl?: string;
+  footerText?: string;
+  buttonLabel?: string;
+  buttonUrl?: string;
+  buttonStyle?: 'primary' | 'secondary' | 'success';
+  reactions?: string[];
+}
+
 export interface DiscordChannel {
   id: string;
   name: string;
@@ -65,10 +91,13 @@ export interface DiscordChannel {
   topic?: string;
   slowmodeSeconds?: number;
   userLimit?: number; // For voice channels
+  nsfw?: boolean;
   isPrivate?: boolean;
   allowedRoles?: string[]; // Role names allowed to view if private
   readOnly?: boolean; // @everyone cannot send messages
   overrides?: ChannelPermissionOverride[];
+  welcomeCard?: ChannelWelcomeCard;
+  addons?: ChannelAddonItem[];
   sampleMessages?: Array<{
     author: string;
     roleColor: string;

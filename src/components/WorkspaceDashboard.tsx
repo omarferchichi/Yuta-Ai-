@@ -33,7 +33,9 @@ interface WorkspaceDashboardProps {
   onStartNewAi: (presetPrompt?: string) => void;
   onOpenConnect: () => void;
   onOpenEditor: () => void;
+  onOpenCommands?: () => void;
   onOpenLogs: () => void;
+  connected?: boolean;
 }
 
 export function WorkspaceDashboard({
@@ -49,7 +51,9 @@ export function WorkspaceDashboard({
   onStartNewAi,
   onOpenConnect,
   onOpenEditor,
+  onOpenCommands,
   onOpenLogs,
+  connected = false,
 }: WorkspaceDashboardProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -139,6 +143,65 @@ export function WorkspaceDashboard({
 
   return (
     <div className="space-y-6">
+      {/* Simple 3-Step Journey Strip for Ordinary Visitors */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onStartNewAi()}
+          className="text-right rounded-xl bg-[#121520] border border-white/10 hover:border-[#5865F2]/50 p-3.5 flex items-center gap-3 transition-colors"
+        >
+          <span className="w-8 h-8 rounded-lg bg-[#5865F2]/20 text-indigo-300 text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
+            1
+          </span>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-white">صمّم سيرفرك بسهولة</div>
+            <div className="text-[11px] text-slate-400 truncate">بالذكاء الاصطناعي أو من قالب جاهز</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenCommands?.()}
+          className="text-right rounded-xl bg-[#121520] border border-white/10 hover:border-violet-400/50 p-3.5 flex items-center gap-3 transition-colors"
+        >
+          <span className="w-8 h-8 rounded-lg bg-violet-500/20 text-violet-300 text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
+            2
+          </span>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-white">جهّز أوامر البوت والألعاب</div>
+            <div className="text-[11px] text-slate-400 truncate">أوامر / جاهزة + خطة ألعاب قريباً</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenConnect}
+          className={`text-right rounded-xl border p-3.5 flex items-center gap-3 transition-colors ${
+            connected
+              ? 'bg-emerald-500/10 border-emerald-500/30'
+              : 'bg-[#121520] border-white/10 hover:border-[#5865F2]/50'
+          }`}
+        >
+          <span
+            className={`w-8 h-8 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 tabular-nums ${
+              connected
+                ? 'bg-emerald-500/25 text-emerald-300'
+                : 'bg-white/10 text-slate-200'
+            }`}
+          >
+            {connected ? '✓' : '3'}
+          </span>
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-white">
+              {connected ? 'حساب Discord مرتبط' : 'اربط Discord وطبّق'}
+            </div>
+            <div className="text-[11px] text-slate-400 truncate">
+              {connected ? 'جاهز للبناء المباشر داخل سيرفرك' : 'أضف البوت وابنِ السيرفر بضغطة'}
+            </div>
+          </div>
+        </button>
+      </div>
+
       {/* Top Row: Nexora Hero Banner (8 cols) + AI Quick Assistant Panel (4 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         <div className="xl:col-span-8 nexora-hero rounded-2xl p-6 sm:p-7 flex flex-col sm:flex-row items-center justify-between gap-6 relative overflow-hidden">

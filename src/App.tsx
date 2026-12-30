@@ -13,6 +13,7 @@ import {
   Save,
   SlidersHorizontal,
   Sparkles,
+  Terminal,
   X,
 } from 'lucide-react';
 import { BrandMark } from './components/BrandMark';
@@ -21,6 +22,7 @@ import { WorkspaceDashboard } from './components/WorkspaceDashboard';
 import { AiArchitectPanel } from './components/AiArchitectPanel';
 import { BlueprintEditor } from './components/BlueprintEditor';
 import { DiscordPreview } from './components/DiscordPreview';
+import { BotCommandsView } from './components/BotCommandsView';
 import { ConnectBotView } from './components/ConnectBotView';
 import { ApplyConfirmModal } from './components/ApplyConfirmModal';
 import { GAMING_TEMPLATE } from './lib/templates';
@@ -35,16 +37,19 @@ import type {
   ServerBlueprint,
 } from './types/discord';
 
-type WorkspaceTab = 'dashboard' | 'ai' | 'editor' | 'preview' | 'connect' | 'logs';
+type WorkspaceTab = 'dashboard' | 'ai' | 'editor' | 'preview' | 'commands' | 'connect' | 'logs';
 
-const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }> = [
-  { id: 'dashboard', label: 'لوحة التحكم', icon: LayoutDashboard },
-  { id: 'ai', label: 'مساعد AI', icon: Sparkles },
-  { id: 'editor', label: 'محرر الهيكل', icon: SlidersHorizontal },
-  { id: 'preview', label: 'معاينة Discord', icon: Eye },
-  { id: 'connect', label: 'الربط والتصدير', icon: Bot },
-  { id: 'logs', label: 'سجل العمليات', icon: Activity },
+const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }> = [
+  { id: 'dashboard', label: 'لوحة التحكم', shortLabel: 'الرئيسية', icon: LayoutDashboard },
+  { id: 'ai', label: 'مساعد AI', shortLabel: 'المساعد', icon: Sparkles },
+  { id: 'editor', label: 'محرر الهيكل', shortLabel: 'المحرر', icon: SlidersHorizontal },
+  { id: 'preview', label: 'معاينة Discord', shortLabel: 'المعاينة', icon: Eye },
+  { id: 'commands', label: 'أوامر البوت والألعاب', shortLabel: 'الأوامر', icon: Terminal },
+  { id: 'connect', label: 'ربط Discord', shortLabel: 'الربط', icon: Bot },
+  { id: 'logs', label: 'سجل العمليات', shortLabel: 'السجل', icon: Activity },
 ];
+
+const MOBILE_BAR_IDS: WorkspaceTab[] = ['dashboard', 'ai', 'commands', 'preview', 'connect'];
 
 export default function App() {
   const [view, setView] = useState<'landing' | 'workspace'>(() => {
@@ -284,20 +289,7 @@ export default function App() {
         </nav>
 
         <div className="p-4 border-t border-white/5 space-y-3">
-          <div className="rounded-xl bg-gradient-to-br from-[#1B1F3A] to-[#121526] border border-indigo-400/20 p-3.5 space-y-2">
-            <div className="text-xs font-semibold text-white">باقة Pro</div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              تصاميم غير محدودة وتحليل صور السيرفرات ومساعد AI متقدم.
-            </p>
-            <button
-              type="button"
-              onClick={() => setView('landing')}
-              className="btn-brand-gradient w-full py-1.5 rounded-lg text-[11px] font-semibold text-white"
-            >
-              استعراض الباقات
-            </button>
-          </div>
-          <div className="rounded-lg bg-[#141826] border border-white/5 p-3">
+          <div className="rounded-xl bg-[#141826] border border-white/10 p-3.5">
             <div className="text-[11px] text-slate-400 mb-1">السيرفر النشط</div>
             <div className="text-xs font-semibold text-white truncate font-latin">
               {activeBlueprint.iconEmoji} {activeBlueprint.name}
@@ -397,15 +389,15 @@ export default function App() {
             <button
               type="button"
               onClick={() => setApplyModalOpen(true)}
-              className="px-4 py-2 rounded-lg bg-[#5865F2] hover:bg-[#4752C4] text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+              className="btn-brand-gradient px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
             >
-              Apply Design
+              طبّق على سيرفري
             </button>
           </div>
         </header>
 
         {/* Active View */}
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 pb-24 sm:p-6 lg:pb-6 max-w-7xl w-full mx-auto">
           {tab === 'dashboard' && (
             <WorkspaceDashboard
               designs={designs}
@@ -435,7 +427,9 @@ export default function App() {
               }}
               onOpenConnect={() => setTab('connect')}
               onOpenEditor={() => setTab('editor')}
+              onOpenCommands={() => setTab('commands')}
               onOpenLogs={() => setTab('logs')}
+              connected={connected}
             />
           )}
 
@@ -475,9 +469,17 @@ export default function App() {
                 setActiveDesignId(bp.id);
                 setActiveBlueprint(bp);
               }}
+              onUpdateBlueprint={(next) => {
+                setActiveBlueprint(next);
+                showToast('تم حفظ إعدادات ومحتوى الغرفة');
+              }}
               onApplyClick={() => setApplyModalOpen(true)}
               onEditClick={() => setTab('editor')}
             />
+          )}
+
+          {tab === 'commands' && (
+            <BotCommandsView blueprint={activeBlueprint} onNotify={showToast} />
           )}
 
           {tab === 'connect' && (
@@ -546,11 +548,36 @@ export default function App() {
         onSuccess={() => void loadDesignsAndLogs()}
       />
 
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="التنقل السريع"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-[#0F121D]/95 backdrop-blur-md border-t border-white/10 grid grid-cols-5"
+      >
+        {MOBILE_BAR_IDS.map((id) => {
+          const item = NAV_ITEMS.find((i) => i.id === id)!;
+          const Icon = item.icon;
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors ${
+                active ? 'text-[#818CF8]' : 'text-slate-400'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Lightweight Toast Notification */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 left-5 z-50 px-4 py-2.5 rounded-lg bg-[#1A1F33] border border-[#5865F2]/50 text-xs font-medium text-white shadow-xl"
+          className="fixed bottom-20 lg:bottom-5 left-5 z-50 px-4 py-2.5 rounded-lg bg-[#1A1F33] border border-[#5865F2]/50 text-xs font-medium text-white shadow-xl"
         >
           {toast}
         </div>
