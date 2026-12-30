@@ -13,11 +13,33 @@ const ADMINISTRATOR_FLAG = 0x8n;
 export function getBotInviteUrl(): string | null {
   const clientId = getEnvValue('DISCORD_CLIENT_ID');
   if (!clientId) return null;
-  // Permissions: Manage Roles, Manage Channels, Manage Guild, View Channels, Send Messages, Embed Links, Read History
+  // Standard server builder + moderation permissions so Moderator/Support roles apply cleanly
+  const permissions = computePermissionBitfield([
+    'CREATE_INSTANT_INVITE',
+    'KICK_MEMBERS',
+    'BAN_MEMBERS',
+    'MANAGE_CHANNELS',
+    'MANAGE_GUILD',
+    'VIEW_AUDIT_LOG',
+    'ADD_REACTIONS',
+    'VIEW_CHANNEL',
+    'SEND_MESSAGES',
+    'MANAGE_MESSAGES',
+    'EMBED_LINKS',
+    'ATTACH_FILES',
+    'READ_MESSAGE_HISTORY',
+    'CONNECT',
+    'SPEAK',
+    'STREAM',
+    'MUTE_MEMBERS',
+    'MOVE_MEMBERS',
+    'MANAGE_ROLES',
+    'MODERATE_MEMBERS',
+  ]);
   const params = new URLSearchParams({
     client_id: clientId,
     scope: 'bot applications.commands',
-    permissions: '268823632',
+    permissions,
   });
   return `https://discord.com/oauth2/authorize?${params.toString()}`;
 }
@@ -177,6 +199,43 @@ export async function applyBlueprintToGuild(
       roleMap.set(role.name.toLowerCase(), created.id);
       rolesCreated += 1;
       steps.push({ kind: 'role', name: displayName, status: 'created' });
+    } else if (createRoleResp.status === 403) {
+      // Bot cannot assign permissions higher than its own (e.g., ADMINISTRATOR for Owner/Admin).
+      // Fallback safely by creating the role without elevated permissions so the server layout completes.
+      const fallbackRoleResp = await discordBotRequest(
+        `/guilds/${encodeURIComponent(guildId)}/roles`,
+        botToken,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: displayName.slice(0, 100),
+            permissions: '0',
+            color: colorInt,
+            hoist: role.hoist,
+            mentionable: role.mentionable,
+          }),
+        },
+      );
+      if (fallbackRoleResp.ok) {
+        const created = (await fallbackRoleResp.json()) as { id: string; name: string };
+        roleMap.set(displayName.toLowerCase(), created.id);
+        roleMap.set(role.name.toLowerCase(), created.id);
+        rolesCreated += 1;
+        steps.push({
+          kind: 'role',
+          name: displayName,
+          status: 'created',
+          message: 'تم الإنشاء بدون الصلاحيات العالية (اضبطها يدوياً من إعدادات السيرفر)',
+        });
+      } else {
+        const errText = await fallbackRoleResp.text().catch(() => '');
+        steps.push({
+          kind: 'role',
+          name: displayName,
+          status: 'error',
+          message: `HTTP ${fallbackRoleResp.status}: ${errText.slice(0, 120)}`,
+        });
+      }
     } else {
       const errText = await createRoleResp.text().catch(() => '');
       steps.push({
@@ -282,12 +341,46 @@ export async function applyBlueprintToGuild(
       if (chResp.ok) {
         channelsCreated += 1;
         steps.push({ kind: 'channel', name: chName, status: 'created' });
+      } else if (
+        chResp.status === 400 &&
+        (ch.type === 'announcement' || ch.type === 'forum')
+      ) {
+        // Non-Community Discord servers reject Announcement (5) and Forum (15) channels.
+        const fallbackResp = await discordBotRequest(
+          `/guilds/${encodeURIComponent(guildId)}/channels`,
+          botToken,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              ...chBody,
+              type: 0,
+            }),
+          },
+        );
+        if (fallbackResp.ok) {
+          channelsCreated += 1;
+          steps.push({
+            kind: 'channel',
+            name: chName,
+            status: 'created',
+            message: 'تم الإنشاء كقناة نصية لأن وضع المجتمع (Community) غير مفعّل',
+          });
+        } else {
+          const errText = await fallbackResp.text().catch(() => '');
+          steps.push({
+            kind: 'channel',
+            name: chName,
+            status: 'error',
+            message: `HTTP ${fallbackResp.status}: ${errText.slice(0, 100)}`,
+          });
+        }
       } else {
+        const errText = await chResp.text().catch(() => '');
         steps.push({
           kind: 'channel',
           name: chName,
           status: 'error',
-          message: `HTTP ${chResp.status}`,
+          message: `HTTP ${chResp.status}: ${errText.slice(0, 100)}`,
         });
       }
     }
