@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { OperationLog, SavedDesignRecord, ServerBlueprint } from '../src/types/discord';
-import { DEV_AI_TEMPLATE, GAMING_TEMPLATE, STORE_TEMPLATE } from '../src/lib/templates';
-import { createId } from '../src/lib/blueprint';
+import type { OperationLog, SavedDesignRecord, ServerBlueprint } from '../src/types/discord.js';
+import { DEV_AI_TEMPLATE, GAMING_TEMPLATE, STORE_TEMPLATE } from '../src/lib/templates.js';
+import { createId } from '../src/lib/blueprint.js';
 
 interface StoreSchema {
   designs: SavedDesignRecord[];

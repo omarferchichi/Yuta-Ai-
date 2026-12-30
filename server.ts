@@ -1,9 +1,9 @@
-import './server/env';
+import './server/env.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
-import { getEnvValue, isEnvConfigured } from './server/env';
+import { getEnvValue, isEnvConfigured } from './server/env.js';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -17,17 +17,17 @@ import {
   isAllowedRequestOrigin,
   renderOAuthCallbackHtml,
   saveSession,
-} from './server/oauthHelpers';
+} from './server/oauthHelpers.js';
 import {
   chatRefineBlueprint,
   generateServerBlueprint,
   isGeminiConfigured,
-} from './server/gemini';
+} from './server/gemini.js';
 import {
   applyBlueprintToGuild,
   fetchUserGuilds,
   getBotInviteUrl,
-} from './server/discordApi';
+} from './server/discordApi.js';
 import {
   addLog,
   deleteDesign,
@@ -35,14 +35,14 @@ import {
   listLogs,
   markDesignApplied,
   saveDesign,
-} from './server/store';
-import { normalizeBlueprint } from './src/lib/blueprint';
+} from './server/store.js';
+import { normalizeBlueprint } from './src/lib/blueprint.js';
 import type {
   DesignStyle,
   NamingLanguage,
   ServerBlueprint,
   ServerTypeId,
-} from './src/types/discord';
+} from './src/types/discord.js';
 
 const DISCORD_AUTHORIZE_URL = 'https://discord.com/oauth2/authorize';
 const DISCORD_TOKEN_URL = 'https://discord.com/api/oauth2/token';
