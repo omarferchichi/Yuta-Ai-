@@ -1,10 +1,10 @@
-import type { DiscordGuild, ServerBlueprint } from '../src/types/discord';
+import type { DiscordGuild, ServerBlueprint } from '../src/types/discord.js';
 import {
   computePermissionBitfield,
   formatCategoryDisplayName,
   formatChannelDisplayName,
-} from '../src/lib/blueprint';
-import { getEnvValue } from './env';
+} from '../src/lib/blueprint.js';
+import { getEnvValue } from './env.js';
 
 const DISCORD_API = 'https://discord.com/api/v10';
 const MANAGE_GUILD_FLAG = 0x20n;

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getEnvValue } from './env';
+import { getEnvValue } from './env.js';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING_STATES = 1000;

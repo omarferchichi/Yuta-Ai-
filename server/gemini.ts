@@ -4,9 +4,9 @@ import type {
   NamingLanguage,
   ServerBlueprint,
   ServerTypeId,
-} from '../src/types/discord';
-import { normalizeBlueprint } from '../src/lib/blueprint';
-import { getEnvValue } from './env';
+} from '../src/types/discord.js';
+import { normalizeBlueprint } from '../src/lib/blueprint.js';
+import { getEnvValue } from './env.js';
 
 const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
 

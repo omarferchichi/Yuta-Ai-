@@ -1,4 +1,4 @@
-import type { ServerBlueprint } from '../types/discord';
+import type { ServerBlueprint } from '../types/discord.js';
 
 export interface TemplateGalleryItem {
   id: string;

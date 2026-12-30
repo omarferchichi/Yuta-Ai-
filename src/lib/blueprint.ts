@@ -8,7 +8,7 @@ import type {
   PermissionKey,
   ServerBlueprint,
   ServerTypeId,
-} from '../types/discord';
+} from '../types/discord.js';
 
 export const PERMISSION_BITS: Record<PermissionKey, bigint> = {
   CREATE_INSTANT_INVITE: 1n << 0n,
