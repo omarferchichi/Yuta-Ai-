@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getEnvValue } from './env';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING_STATES = 1000;
@@ -35,13 +36,32 @@ export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
 
 export function getAppUrl(): string {
-  const explicit = process.env['APP_URL'];
+  const explicit = getEnvValue('APP_URL');
   if (explicit) return explicit.replace(/\/+$/, '');
   const vercelProd = process.env['VERCEL_PROJECT_PRODUCTION_URL'];
   if (vercelProd) return `https://${vercelProd.replace(/\/+$/, '')}`;
   const vercelPreview = process.env['VERCEL_URL'];
   if (vercelPreview) return `https://${vercelPreview.replace(/\/+$/, '')}`;
   return 'http://localhost:3000';
+}
+
+/**
+ * Public origin derived from the incoming request (respects x-forwarded-* via
+ * Express trust proxy). Keeps the OAuth redirect_uri identical to the origin
+ * the browser is actually on, across production, preview and local hosts.
+ */
+export function getRequestAppUrl(req: {
+  protocol: string;
+  headers: Record<string, string | string[] | undefined>;
+}): string {
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const hostHeader = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
+  const host = (hostHeader || (req.headers['host'] as string | undefined) || '')
+    .split(',')[0]
+    .trim();
+  if (!host) return getAppUrl();
+  const proto = req.protocol === 'http' ? 'http' : 'https';
+  return `${proto}://${host}`;
 }
 
 export function getExpectedOrigin(): string {
@@ -57,8 +77,8 @@ export function isAllowedRequestOrigin(originHeader: string | undefined): boolea
   }
 }
 
-export function getRedirectUri(callbackPath = '/auth/callback'): string {
-  return `${getAppUrl()}${callbackPath}`;
+export function getRedirectUri(callbackPath = '/auth/callback', baseUrl?: string): string {
+  return `${(baseUrl || getAppUrl()).replace(/\/+$/, '')}${callbackPath}`;
 }
 
 function sha256Hex(value: string): string {
@@ -68,8 +88,7 @@ function sha256Hex(value: string): string {
 const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
 
 function getCryptoKey(): Buffer {
-  const secret =
-    process.env['SESSION_SECRET'] || process.env['DISCORD_CLIENT_SECRET'] || '';
+  const secret = getEnvValue('SESSION_SECRET') || getEnvValue('DISCORD_CLIENT_SECRET') || '';
   if (!secret) return EPHEMERAL_FALLBACK_KEY;
   return crypto.createHash('sha256').update(secret, 'utf8').digest();
 }

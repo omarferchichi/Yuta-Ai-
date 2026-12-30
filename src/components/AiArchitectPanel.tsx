@@ -18,6 +18,7 @@ import type {
   ServerTypeId,
 } from '../types/discord';
 import { SERVER_TYPE_META, createId, diffBlueprints } from '../lib/blueprint';
+import { readJson } from '../lib/http';
 import { BrandMark } from './BrandMark';
 
 interface AiArchitectPanelProps {
@@ -164,10 +165,10 @@ export function AiArchitectPanel({
             imageMimeType: imageMimeType || undefined,
           }),
         });
-        const data = (await resp.json()) as {
+        const data = await readJson<{
           error?: string;
           blueprint?: ServerBlueprint;
-        };
+        }>(resp);
         if (!resp.ok || !data.blueprint) {
           throw new Error(data.error || 'تعذر توليد التصميم حالياً.');
         }
@@ -201,12 +202,12 @@ export function AiArchitectPanel({
             history: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
           }),
         });
-        const data = (await resp.json()) as {
+        const data = await readJson<{
           error?: string;
           reply?: string;
           summary?: string;
           updatedBlueprint?: ServerBlueprint;
-        };
+        }>(resp);
         if (!resp.ok || !data.updatedBlueprint) {
           throw new Error(data.error || 'تعذر تنفيذ التعديل الآن.');
         }

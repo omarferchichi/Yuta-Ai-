@@ -15,6 +15,7 @@ import {
   generateDiscordJsDeployScript,
   rolePermissionAudit,
 } from '../lib/blueprint';
+import { readJson } from '../lib/http';
 
 interface ApplyStep {
   kind: 'role' | 'category' | 'channel';
@@ -98,7 +99,7 @@ export function ApplyConfirmModal({
           confirmed: true,
         }),
       });
-      const data = (await resp.json()) as {
+      const data = await readJson<{
         error?: string;
         result?: {
           guildName: string;
@@ -107,7 +108,7 @@ export function ApplyConfirmModal({
           rolesCreated: number;
           steps: ApplyStep[];
         };
-      };
+      }>(resp);
       if (!resp.ok || !data.result) {
         setError(data.error || 'تعذر تنفيذ التصميم على Discord.');
         return;
