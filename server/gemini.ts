@@ -8,12 +8,50 @@ import type {
 import { normalizeBlueprint } from '../src/lib/blueprint.js';
 import { getEnvValue } from './env.js';
 
-const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_GEMINI_MODEL = 'gemini-helium';
 
 let cachedClient: GoogleGenAI | null = null;
 
 function getModelId(): string {
   return getEnvValue('GEMINI_MODEL') || DEFAULT_GEMINI_MODEL;
+}
+
+async function createFastInteraction(
+  ai: GoogleGenAI,
+  params: Omit<
+    Parameters<GoogleGenAI['interactions']['create']>[0],
+    'model' | 'generation_config' | 'store' | 'stream'
+  >,
+) {
+  const primaryModel = getModelId();
+  const candidates =
+    primaryModel === FALLBACK_GEMINI_MODEL
+      ? [primaryModel]
+      : [primaryModel, FALLBACK_GEMINI_MODEL];
+
+  let lastError: unknown;
+  for (const model of candidates) {
+    try {
+      return await ai.interactions.create({
+        ...params,
+        model,
+        store: false,
+        stream: false,
+        generation_config: {
+          thinking_level: 'minimal',
+        },
+      } as Parameters<GoogleGenAI['interactions']['create']>[0] & { stream: false });
+    } catch (err) {
+      lastError = err;
+      const raw = err instanceof Error ? err.message : String(err);
+      // Only fall back when the primary model is unavailable/unsupported on this account
+      if (!/model|404|not[ _-]?found|unsupported/i.test(raw) || model === FALLBACK_GEMINI_MODEL) {
+        throw err;
+      }
+    }
+  }
+  throw lastError;
 }
 
 function getAiClient(): GoogleGenAI {
@@ -38,6 +76,11 @@ export function isGeminiConfigured(): boolean {
 
 function toFriendlyGeminiError(err: unknown): Error {
   const raw = err instanceof Error ? err.message : String(err);
+  if (/timeout|504|deadline|aborted/i.test(raw)) {
+    return new Error(
+      'استغرق الذكاء الاصطناعي وقتاً أطول من اللازم. جرّب وصفاً أقصر وأعد المحاولة.',
+    );
+  }
   if (/api[ _-]?key|401|403|permission_denied|unauthenticated|invalid.*key/i.test(raw)) {
     return new Error(
       'مفتاح GEMINI_API_KEY غير صالح أو غير مفعّل. تحقق من قيمته في المتغيرات البيئية.',
@@ -143,17 +186,14 @@ const BLUEPRINT_SCHEMA = {
   required: ['name', 'description', 'roles', 'categories'],
 };
 
-const ARCHITECT_SYSTEM_INSTRUCTION = `You are an elite Discord Server Architect and Community Systems Designer.
-Your job is to design highly organized, professional, realistic Discord servers — never random channels.
-Follow these strict rules:
-1. Always follow least-privilege security: ONLY Owner (and optionally top Administrator) gets ADMINISTRATOR. Moderators, Support, VIP, Member, Bots must NEVER get ADMINISTRATOR.
-2. Always include well-structured categories appropriate to the server type (e.g., INFORMATION, COMMUNITY, domain-specific section, SUPPORT/TICKETS, private STAFF with isPrivate: true).
-3. Put readOnly: true on announcement, rules, welcome, self-roles, tos, and log channels.
-4. Put appropriate emojis when style is "decorated" or "clean", omit emojis if style is "minimal".
-5. Write descriptions, topics, welcomeMessage, and rules in natural, clear Arabic.
-6. Write category, channel, and role names in the requested naming language (English lowercase-hyphen for text channels if "en", clean Arabic hyphenated if "ar").
-7. Include 6 to 10 meaningful roles sorted from highest authority (position: 100) to lowest (position: 10), using harmonious non-garish hex colors.
-8. Include 4 to 6 cohesive categories with 3 to 5 channels each (mix of text, announcement, forum, and voice channels with realistic userLimit).`;
+const ARCHITECT_SYSTEM_INSTRUCTION = `You are a fast, elite Discord Server Architect. Design clean, realistic Discord servers:
+1. Least-privilege: ONLY Owner (and optional top Admin) gets ADMINISTRATOR.
+2. Include logical categories: INFORMATION, COMMUNITY, domain section, SUPPORT/TICKETS, private STAFF (isPrivate: true).
+3. readOnly: true on announcement, rules, welcome, self-roles, tos, logs.
+4. Emojis for "decorated"/"clean" style; none for "minimal".
+5. Write description, welcomeMessage, rules, and short channel topics (max 6 words each) in natural Arabic.
+6. Category/channel/role names in the requested language ("en" lowercase-hyphen for text, "ar" clean Arabic).
+7. Keep output tight and fast: 6–8 roles (position 100 down to 10) and 4–5 categories with 3–4 channels each.`;
 
 export interface GenerateBlueprintParams {
   serverType: ServerTypeId;
@@ -196,11 +236,9 @@ export async function generateServerBlueprint(
 
   let interaction;
   try {
-    interaction = await ai.interactions.create({
-      model: getModelId(),
+    interaction = await createFastInteraction(ai, {
       input: inputPayload,
       system_instruction: ARCHITECT_SYSTEM_INSTRUCTION,
-      store: false,
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -265,7 +303,7 @@ export async function chatRefineBlueprint(params: ChatRefineParams): Promise<{
   const ai = getAiClient();
 
   const recentHistory = (params.history || [])
-    .slice(-6)
+    .slice(-4)
     .map((h) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content}`)
     .join('\n');
 
@@ -274,37 +312,25 @@ export async function chatRefineBlueprint(params: ChatRefineParams): Promise<{
     serverType: params.blueprint.serverType,
     language: params.blueprint.language,
     style: params.blueprint.style,
-    iconEmoji: params.blueprint.iconEmoji,
-    accentColor: params.blueprint.accentColor,
-    description: params.blueprint.description,
-    welcomeMessage: params.blueprint.welcomeMessage,
-    rules: params.blueprint.rules,
     roles: params.blueprint.roles.map((r) => ({
       name: r.name,
       emoji: r.emoji,
       color: r.color,
       hoist: r.hoist,
-      mentionable: r.mentionable,
       position: r.position,
-      group: r.group,
-      description: r.description,
       permissions: r.permissions,
     })),
     categories: params.blueprint.categories.map((cat) => ({
       name: cat.name,
       emoji: cat.emoji,
-      isPrivate: cat.isPrivate,
-      allowedRoles: cat.allowedRoles,
+      ...(cat.isPrivate ? { isPrivate: true, allowedRoles: cat.allowedRoles } : {}),
       channels: cat.channels.map((ch) => ({
         name: ch.name,
-        emoji: ch.emoji,
+        ...(ch.emoji ? { emoji: ch.emoji } : {}),
         type: ch.type,
-        topic: ch.topic,
-        slowmodeSeconds: ch.slowmodeSeconds,
-        userLimit: ch.userLimit,
-        isPrivate: ch.isPrivate,
-        readOnly: ch.readOnly,
-        allowedRoles: ch.allowedRoles,
+        ...(ch.isPrivate ? { isPrivate: true } : {}),
+        ...(ch.readOnly ? { readOnly: true } : {}),
+        ...(ch.userLimit ? { userLimit: ch.userLimit } : {}),
       })),
     })),
   };
@@ -320,11 +346,9 @@ ${recentHistory ? `المحادثة السابقة:\n${recentHistory}\n` : ''}
 
   let interaction;
   try {
-    interaction = await ai.interactions.create({
-      model: getModelId(),
+    interaction = await createFastInteraction(ai, {
       input: prompt,
       system_instruction: ARCHITECT_SYSTEM_INSTRUCTION,
-      store: false,
       response_format: {
         type: 'text',
         mime_type: 'application/json',
