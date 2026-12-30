@@ -35,8 +35,13 @@ export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
 
 export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+  const explicit = process.env['APP_URL'];
+  if (explicit) return explicit.replace(/\/+$/, '');
+  const vercelProd = process.env['VERCEL_PROJECT_PRODUCTION_URL'];
+  if (vercelProd) return `https://${vercelProd.replace(/\/+$/, '')}`;
+  const vercelPreview = process.env['VERCEL_URL'];
+  if (vercelPreview) return `https://${vercelPreview.replace(/\/+$/, '')}`;
+  return 'http://localhost:3000';
 }
 
 export function getExpectedOrigin(): string {
@@ -60,6 +65,19 @@ function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
+const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
+
+function getCryptoKey(): Buffer {
+  const secret =
+    process.env['SESSION_SECRET'] || process.env['DISCORD_CLIENT_SECRET'] || '';
+  if (!secret) return EPHEMERAL_FALLBACK_KEY;
+  return crypto.createHash('sha256').update(secret, 'utf8').digest();
+}
+
+function signHmac(data: string): string {
+  return crypto.createHmac('sha256', getCryptoKey()).update(data, 'utf8').digest('base64url');
+}
+
 export function createOAuthState(): { state: string; nonce: string } {
   const now = Date.now();
   for (const [key, entry] of pendingStates.entries()) {
@@ -70,11 +88,13 @@ export function createOAuthState(): { state: string; nonce: string } {
     if (!oldestKey) break;
     pendingStates.delete(oldestKey);
   }
-  const state = crypto.randomBytes(32).toString('hex');
-  const nonce = crypto.randomBytes(32).toString('hex');
+  const expiresAt = now + STATE_TTL_MS;
+  const nonce = crypto.randomBytes(24).toString('base64url');
+  const payload = `${expiresAt}.${sha256Hex(nonce)}`;
+  const state = `${payload}.${signHmac(payload)}`;
   pendingStates.set(state, {
     nonceHash: sha256Hex(nonce),
-    expiresAt: now + STATE_TTL_MS,
+    expiresAt,
   });
   return { state, nonce };
 }
@@ -85,16 +105,79 @@ export function consumeOAuthState(
 ): boolean {
   if (!incomingState || !cookieNonce) return false;
   const entry = pendingStates.get(incomingState);
-  if (!entry) return false;
-  pendingStates.delete(incomingState);
-  if (entry.expiresAt <= Date.now()) return false;
+  if (entry) {
+    pendingStates.delete(incomingState);
+    if (entry.expiresAt <= Date.now()) return false;
+    const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
+    const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
+    return (
+      expectedBuf.length === actualBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, actualBuf)
+    );
+  }
 
-  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
-  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
+  // Stateless verification fallback for serverless cold starts (e.g., Vercel)
+  const parts = incomingState.split('.');
+  if (parts.length !== 3) return false;
+  const [expStr, nonceHash, sig] = parts;
+  const expiresAt = Number(expStr);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
+  const payload = `${expStr}.${nonceHash}`;
+  const expectedSigBuf = Buffer.from(signHmac(payload), 'utf8');
+  const actualSigBuf = Buffer.from(sig, 'utf8');
+  if (
+    expectedSigBuf.length !== actualSigBuf.length ||
+    !crypto.timingSafeEqual(expectedSigBuf, actualSigBuf)
+  ) {
+    return false;
+  }
+  const expectedHashBuf = Buffer.from(nonceHash, 'utf8');
+  const actualHashBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
   return (
-    expectedBuf.length === actualBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, actualBuf)
+    expectedHashBuf.length === actualHashBuf.length &&
+    crypto.timingSafeEqual(expectedHashBuf, actualHashBuf)
   );
+}
+
+export function encodeSessionCookie(
+  accessToken: string,
+  user: DiscordSessionUser,
+): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getCryptoKey(), iv);
+  const payload = JSON.stringify({
+    accessToken,
+    user,
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  });
+  const encrypted = Buffer.concat([cipher.update(payload, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+function decodeSessionCookie(value: string): SessionEntry | null {
+  const parts = value.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const [ivB64, tagB64, dataB64] = parts;
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      getCryptoKey(),
+      Buffer.from(ivB64, 'base64url'),
+    );
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(dataB64, 'base64url')),
+      decipher.final(),
+    ]).toString('utf8');
+    const parsed = JSON.parse(decrypted) as SessionEntry;
+    if (!parsed.accessToken || !parsed.user?.id || parsed.expiresAt <= Date.now()) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 export function saveSession(
@@ -121,12 +204,14 @@ export function saveSession(
 export function getSession(sessionId: string | undefined): SessionEntry | null {
   if (!sessionId) return null;
   const entry = sessions.get(sessionId);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    sessions.delete(sessionId);
-    return null;
+  if (entry) {
+    if (entry.expiresAt <= Date.now()) {
+      sessions.delete(sessionId);
+      return null;
+    }
+    return entry;
   }
-  return entry;
+  return decodeSessionCookie(sessionId);
 }
 
 export function deleteSession(sessionId: string | undefined): void {

@@ -3,13 +3,13 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
-import { createServer as createViteServer } from 'vite';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
   consumeOAuthState,
   createOAuthState,
   deleteSession,
+  encodeSessionCookie,
   getRedirectUri,
   getSession,
   isAllowedRequestOrigin,
@@ -181,15 +181,20 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
       avatar?: string | null;
     };
 
-    const sessionId = crypto.randomBytes(32).toString('hex');
-    saveSession(sessionId, tokenData.access_token, {
+    const sessionUser = {
       id: userJson.id,
       username: userJson.username,
       globalName: userJson.global_name,
       avatar: userJson.avatar,
-    });
+    };
+    const cookieValue = process.env['VERCEL']
+      ? encodeSessionCookie(tokenData.access_token, sessionUser)
+      : crypto.randomBytes(32).toString('hex');
+    if (!process.env['VERCEL']) {
+      saveSession(cookieValue, tokenData.access_token, sessionUser);
+    }
 
-    res.cookie(SESSION_COOKIE_NAME, sessionId, {
+    res.cookie(SESSION_COOKIE_NAME, cookieValue, {
       ...BASE_COOKIE_OPTIONS,
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
@@ -472,6 +477,7 @@ app.post('/api/logs', (req, res) => {
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
   if (process.env['NODE_ENV'] !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -489,4 +495,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env['VERCEL']) {
+  startServer();
+}
+
+export default app;
