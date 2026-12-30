@@ -1,8 +1,9 @@
-import 'dotenv/config';
+import './server/env';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
+import { getEnvValue, isEnvConfigured } from './server/env';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -11,6 +12,7 @@ import {
   deleteSession,
   encodeSessionCookie,
   getRedirectUri,
+  getRequestAppUrl,
   getSession,
   isAllowedRequestOrigin,
   renderOAuthCallbackHtml,
@@ -49,8 +51,43 @@ const DISCORD_SCOPE = 'identify guilds';
 
 const app = express();
 app.set('trust proxy', 1);
+
+// The Vercel rewrite sends every function call to /api and appends the captured
+// sub-path as ?path=..., so restore the original request path before routing.
+app.use((req, _res, next) => {
+  if (req.path === '/api') {
+    const captured = req.query['path'];
+    if (typeof captured === 'string' && captured) {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(req.query)) {
+        if (key === 'path') continue;
+        if (typeof value === 'string') params.append(key, value);
+      }
+      const qs = params.toString();
+      const base = captured.startsWith('/') ? `/api${captured}` : `/api/${captured}`;
+      req.url = qs ? `${base}?${qs}` : base;
+    }
+  }
+  next();
+});
+
 app.use(express.json({ limit: '10mb' }));
 app.use(cookieParser());
+
+function getRequestRedirectUri(req: Request): string {
+  return getRedirectUri('/auth/callback', getRequestAppUrl(req));
+}
+
+function isAllowedOrigin(req: Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    if (origin === new URL(getRequestAppUrl(req)).origin) return true;
+  } catch {
+    // Malformed host header — fall back to env-based check below
+  }
+  return isAllowedRequestOrigin(origin);
+}
 
 // Simple in-memory rate limiter for AI and deploy routes
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -90,22 +127,22 @@ const STATE_COOKIE_BASE = {
 };
 
 // Public configuration status (booleans only, never exposes secrets)
-app.get('/api/config/status', (_req, res) => {
+app.get('/api/config/status', (req, res) => {
   res.json({
     discordOAuthConfigured: Boolean(
-      process.env['DISCORD_CLIENT_ID'] && process.env['DISCORD_CLIENT_SECRET'],
+      getEnvValue('DISCORD_CLIENT_ID') && getEnvValue('DISCORD_CLIENT_SECRET'),
     ),
-    discordBotConfigured: Boolean(process.env['DISCORD_BOT_TOKEN']),
+    discordBotConfigured: isEnvConfigured('DISCORD_BOT_TOKEN'),
     geminiConfigured: isGeminiConfigured(),
-    redirectUri: getRedirectUri('/auth/callback'),
+    redirectUri: getRequestRedirectUri(req),
     botInviteUrl: getBotInviteUrl(),
   });
 });
 
 // 1. Discord OAuth2 URL endpoint
-app.get('/api/auth/url', (_req, res) => {
-  const clientId = process.env['DISCORD_CLIENT_ID'];
-  if (!clientId || !process.env['DISCORD_CLIENT_SECRET']) {
+app.get('/api/auth/url', (req, res) => {
+  const clientId = getEnvValue('DISCORD_CLIENT_ID');
+  if (!clientId || !getEnvValue('DISCORD_CLIENT_SECRET')) {
     res.status(503).json({
       error:
         'لم يتم إعداد DISCORD_CLIENT_ID و DISCORD_CLIENT_SECRET في إعدادات Secrets بعد.',
@@ -122,7 +159,7 @@ app.get('/api/auth/url', (_req, res) => {
 
   const params = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: getRedirectUri('/auth/callback'),
+    redirect_uri: getRequestRedirectUri(req),
     response_type: 'code',
     scope: DISCORD_SCOPE,
     state,
@@ -131,7 +168,7 @@ app.get('/api/auth/url', (_req, res) => {
 });
 
 // 2. Discord OAuth2 Callback (both with and without trailing slash)
-app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+app.get(['/auth/callback', '/auth/callback/', '/api/auth/callback'], async (req, res) => {
   const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
   const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
   const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
@@ -155,11 +192,11 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: new URLSearchParams({
-        client_id: process.env['DISCORD_CLIENT_ID'] || '',
-        client_secret: process.env['DISCORD_CLIENT_SECRET'] || '',
+        client_id: getEnvValue('DISCORD_CLIENT_ID') || '',
+        client_secret: getEnvValue('DISCORD_CLIENT_SECRET') || '',
         grant_type: 'authorization_code',
         code,
-        redirect_uri: getRedirectUri('/auth/callback'),
+        redirect_uri: getRequestRedirectUri(req),
       }),
     });
 
@@ -218,7 +255,7 @@ app.get('/api/auth/status', (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
+  if (!isAllowedOrigin(req)) {
     res.status(403).json({ error: 'Forbidden origin' });
     return;
   }
@@ -247,7 +284,7 @@ app.get('/api/discord/guilds', async (req, res) => {
 });
 
 app.post('/api/discord/apply', rateLimit(5, 60_000), async (req, res) => {
-  const { guildId, blueprint, confirmed, designId } = req.body as {
+  const { guildId, blueprint, confirmed, designId } = (req.body ?? {}) as {
     guildId?: string;
     blueprint?: Partial<ServerBlueprint>;
     confirmed?: boolean;
@@ -264,7 +301,7 @@ app.post('/api/discord/apply', rateLimit(5, 60_000), async (req, res) => {
     return;
   }
 
-  if (!process.env['DISCORD_BOT_TOKEN']) {
+  if (!getEnvValue('DISCORD_BOT_TOKEN')) {
     addLog({
       action: 'discord_apply',
       status: 'warning',
@@ -287,7 +324,7 @@ app.post('/api/discord/apply', rateLimit(5, 60_000), async (req, res) => {
     res.status(401).json({ error: 'يجب ربط حساب Discord أولاً للتحقق من ملكية السيرفر.' });
     return;
   }
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
+  if (!isAllowedOrigin(req)) {
     res.status(403).json({ error: 'Forbidden origin' });
     return;
   }
@@ -328,7 +365,7 @@ app.post('/api/discord/apply', rateLimit(5, 60_000), async (req, res) => {
 
 // 4. Gemini AI Endpoints (Generate Blueprint, Analyze Screenshot, Chat Refine)
 app.post('/api/ai/generate-blueprint', rateLimit(15, 60_000), async (req, res) => {
-  const { serverType, prompt, language, style, imageBase64, imageMimeType } = req.body as {
+  const { serverType, prompt, language, style, imageBase64, imageMimeType } = (req.body ?? {}) as {
     serverType?: ServerTypeId;
     prompt?: string;
     language?: NamingLanguage;
@@ -372,7 +409,7 @@ app.post('/api/ai/generate-blueprint', rateLimit(15, 60_000), async (req, res) =
 });
 
 app.post('/api/ai/chat-refine', rateLimit(20, 60_000), async (req, res) => {
-  const { message, blueprint, history } = req.body as {
+  const { message, blueprint, history } = (req.body ?? {}) as {
     message?: string;
     blueprint?: Partial<ServerBlueprint>;
     history?: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -413,7 +450,7 @@ app.get('/api/designs', (_req, res) => {
 });
 
 app.post('/api/designs', (req, res) => {
-  const { blueprint, designId } = req.body as {
+  const { blueprint, designId } = (req.body ?? {}) as {
     blueprint?: Partial<ServerBlueprint>;
     designId?: string;
   };
@@ -453,7 +490,7 @@ app.get('/api/logs', (_req, res) => {
 });
 
 app.post('/api/logs', (req, res) => {
-  const { action, status, title, details, designId } = req.body as {
+  const { action, status, title, details, designId } = (req.body ?? {}) as {
     action?: Parameters<typeof addLog>[0]['action'];
     status?: Parameters<typeof addLog>[0]['status'];
     title?: string;
@@ -474,10 +511,22 @@ app.post('/api/logs', (req, res) => {
   res.json({ log });
 });
 
+// Unknown API routes must always answer with JSON, never with the SPA HTML fallback
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'مسار الـ API المطلوب غير موجود على الخادم.' });
+});
+
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error('Unhandled server error:', err);
   if (res.headersSent) return;
-  res.status(500).json({
+  const errorType = (err as { type?: string } | null)?.type;
+  if (errorType === 'entity.parse.failed' || err instanceof SyntaxError) {
+    res.status(400).json({ error: 'صيغة JSON المرسلة في الطلب غير صالحة.' });
+    return;
+  }
+  const status = (err as { status?: number } | null)?.status;
+  const safeStatus = typeof status === 'number' && status >= 400 && status < 600 ? status : 500;
+  res.status(safeStatus).json({
     error: err instanceof Error ? err.message : 'حدث خطأ داخلي في الخادم.',
   });
 });

@@ -6,13 +6,22 @@ import type {
   ServerTypeId,
 } from '../src/types/discord';
 import { normalizeBlueprint } from '../src/lib/blueprint';
+import { getEnvValue } from './env';
+
+const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
 
 let cachedClient: GoogleGenAI | null = null;
 
+function getModelId(): string {
+  return getEnvValue('GEMINI_MODEL') || DEFAULT_GEMINI_MODEL;
+}
+
 function getAiClient(): GoogleGenAI {
-  const apiKey = process.env['GEMINI_API_KEY'];
+  const apiKey = getEnvValue('GEMINI_API_KEY');
   if (!apiKey) {
-    throw new Error('لم يتم ضبط مفتاح Gemini API في إعدادات Secrets.');
+    throw new Error(
+      'لم يتم ضبط مفتاح GEMINI_API_KEY في المتغيرات البيئية. أضفه ثم أعد نشر المشروع.',
+    );
   }
   if (!cachedClient) {
     cachedClient = new GoogleGenAI({
@@ -24,7 +33,20 @@ function getAiClient(): GoogleGenAI {
 }
 
 export function isGeminiConfigured(): boolean {
-  return Boolean(process.env['GEMINI_API_KEY']);
+  return Boolean(getEnvValue('GEMINI_API_KEY'));
+}
+
+function toFriendlyGeminiError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (/api[ _-]?key|401|403|permission_denied|unauthenticated|invalid.*key/i.test(raw)) {
+    return new Error(
+      'مفتاح GEMINI_API_KEY غير صالح أو غير مفعّل. تحقق من قيمته في المتغيرات البيئية.',
+    );
+  }
+  if (/model|404|not[ _-]?found/i.test(raw)) {
+    return new Error(`تعذر استخدام نموذج Gemini "${getModelId()}". ${raw}`);
+  }
+  return new Error(`فشل الاتصال بخدمة الذكاء الاصطناعي: ${raw}`);
 }
 
 const BLUEPRINT_SCHEMA = {
@@ -172,17 +194,22 @@ export async function generateServerBlueprint(
       ]
     : instructionText;
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    input: inputPayload,
-    system_instruction: ARCHITECT_SYSTEM_INSTRUCTION,
-    store: false,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: BLUEPRINT_SCHEMA,
-    },
-  });
+  let interaction;
+  try {
+    interaction = await ai.interactions.create({
+      model: getModelId(),
+      input: inputPayload,
+      system_instruction: ARCHITECT_SYSTEM_INSTRUCTION,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: BLUEPRINT_SCHEMA,
+      },
+    });
+  } catch (err) {
+    throw toFriendlyGeminiError(err);
+  }
 
   const text = interaction.output_text?.trim();
   if (!text) {
@@ -291,28 +318,42 @@ ${recentHistory ? `المحادثة السابقة:\n${recentHistory}\n` : ''}
 
 نفّذ طلب المستخدم على التصميم الحالي بدقة، وحافظ على الأقسام والأدوار غير المطلوب حذفها، ثم أعد التصميم الكامل المحدث داخل updatedBlueprint مع رد عربي واضح ومختصر داخل reply وملخص سطر واحد داخل summary.`;
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    input: prompt,
-    system_instruction: ARCHITECT_SYSTEM_INSTRUCTION,
-    store: false,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: CHAT_REFINE_SCHEMA,
-    },
-  });
+  let interaction;
+  try {
+    interaction = await ai.interactions.create({
+      model: getModelId(),
+      input: prompt,
+      system_instruction: ARCHITECT_SYSTEM_INSTRUCTION,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: CHAT_REFINE_SCHEMA,
+      },
+    });
+  } catch (err) {
+    throw toFriendlyGeminiError(err);
+  }
 
   const text = interaction.output_text?.trim();
   if (!text) {
     throw new Error('لم يصل رد من مساعد الذكاء الاصطناعي.');
   }
 
-  const parsed = JSON.parse(text) as {
+  let parsed: {
     reply: string;
     summary: string;
     updatedBlueprint: Partial<ServerBlueprint>;
   };
+  try {
+    parsed = JSON.parse(text) as {
+      reply: string;
+      summary: string;
+      updatedBlueprint: Partial<ServerBlueprint>;
+    };
+  } catch {
+    throw new Error('تعذرت قراءة استجابة الذكاء الاصطناعي كـ JSON صالح.');
+  }
 
   const detectedLanguage: NamingLanguage =
     /إنجليز|انجليز|english/i.test(params.message)

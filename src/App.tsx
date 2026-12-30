@@ -25,6 +25,7 @@ import { ConnectBotView } from './components/ConnectBotView';
 import { ApplyConfirmModal } from './components/ApplyConfirmModal';
 import { GAMING_TEMPLATE } from './lib/templates';
 import { createId } from './lib/blueprint';
+import { readJson } from './lib/http';
 import type {
   ConfigStatus,
   DiscordGuild,
@@ -64,6 +65,7 @@ export default function App() {
   const [activeBlueprint, setActiveBlueprint] = useState<ServerBlueprint>(GAMING_TEMPLATE);
 
   const [configStatus, setConfigStatus] = useState<ConfigStatus | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [discordUser, setDiscordUser] = useState<DiscordUser | null>(null);
   const [guilds, setGuilds] = useState<DiscordGuild[]>([]);
@@ -87,15 +89,16 @@ export default function App() {
         fetch('/api/logs'),
       ]);
       if (dResp.ok) {
-        const dData = (await dResp.json()) as { designs: SavedDesignRecord[] };
-        setDesigns(dData.designs || []);
-        if (dData.designs.length > 0 && !activeDesignId) {
-          setActiveDesignId(dData.designs[0].id);
-          setActiveBlueprint(dData.designs[0].blueprint);
+        const dData = await readJson<{ designs?: SavedDesignRecord[] }>(dResp);
+        const list = dData.designs || [];
+        setDesigns(list);
+        if (list.length > 0 && !activeDesignId) {
+          setActiveDesignId(list[0].id);
+          setActiveBlueprint(list[0].blueprint);
         }
       }
       if (lResp.ok) {
-        const lData = (await lResp.json()) as { logs: OperationLog[] };
+        const lData = await readJson<{ logs?: OperationLog[] }>(lResp);
         setLogs(lData.logs || []);
       }
     } catch {
@@ -107,7 +110,7 @@ export default function App() {
     try {
       const resp = await fetch('/api/discord/guilds', { credentials: 'include' });
       if (resp.ok) {
-        const data = (await resp.json()) as { guilds: DiscordGuild[] };
+        const data = await readJson<{ guilds?: DiscordGuild[] }>(resp);
         setGuilds(data.guilds || []);
       }
     } catch {
@@ -122,10 +125,16 @@ export default function App() {
         fetch('/api/auth/status', { credentials: 'include' }),
       ]);
       if (cResp.ok) {
-        setConfigStatus((await cResp.json()) as ConfigStatus);
+        setConfigStatus(await readJson<ConfigStatus>(cResp));
+        setConfigError(null);
+      } else {
+        const errData = await readJson<{ error?: string }>(cResp).catch(() => null);
+        setConfigError(
+          errData?.error || `تعذر قراءة حالة الإعداد من الخادم (رمز ${cResp.status}).`,
+        );
       }
       if (aResp.ok) {
-        const aData = (await aResp.json()) as { connected: boolean; user: DiscordUser | null };
+        const aData = await readJson<{ connected: boolean; user: DiscordUser | null }>(aResp);
         setConnected(Boolean(aData.connected));
         setDiscordUser(aData.user || null);
         if (aData.connected) {
@@ -134,8 +143,10 @@ export default function App() {
           setGuilds([]);
         }
       }
-    } catch {
-      // Ignore network hiccup during boot
+    } catch (err) {
+      setConfigError(
+        err instanceof Error ? err.message : 'تعذر الاتصال بخادم التطبيق. حاول تحديث الصفحة.',
+      );
     }
   }, [loadGuilds]);
 
@@ -154,7 +165,7 @@ export default function App() {
           body: JSON.stringify({ blueprint: bp, designId: idOverride || activeDesignId }),
         });
         if (resp.ok) {
-          const data = (await resp.json()) as { design: SavedDesignRecord };
+          const data = await readJson<{ design: SavedDesignRecord }>(resp);
           setActiveDesignId(data.design.id);
           setActiveBlueprint(data.design.blueprint);
           await loadDesignsAndLogs();
@@ -473,6 +484,7 @@ export default function App() {
             <ConnectBotView
               blueprint={activeBlueprint}
               configStatus={configStatus}
+              configError={configError}
               connected={connected}
               user={discordUser}
               guilds={guilds}

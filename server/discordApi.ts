@@ -4,13 +4,14 @@ import {
   formatCategoryDisplayName,
   formatChannelDisplayName,
 } from '../src/lib/blueprint';
+import { getEnvValue } from './env';
 
 const DISCORD_API = 'https://discord.com/api/v10';
 const MANAGE_GUILD_FLAG = 0x20n;
 const ADMINISTRATOR_FLAG = 0x8n;
 
 export function getBotInviteUrl(): string | null {
-  const clientId = process.env['DISCORD_CLIENT_ID'];
+  const clientId = getEnvValue('DISCORD_CLIENT_ID');
   if (!clientId) return null;
   // Permissions: Manage Roles, Manage Channels, Manage Guild, View Channels, Send Messages, Embed Links, Read History
   const params = new URLSearchParams({
@@ -27,7 +28,10 @@ export async function fetchUserGuilds(accessToken: string): Promise<DiscordGuild
   });
 
   if (!resp.ok) {
-    throw new Error(`Discord API returned ${resp.status} while fetching guilds.`);
+    if (resp.status === 401) {
+      throw new Error('انتهت صلاحية جلسة Discord. سجّل الخروج ثم أعد ربط الحساب.');
+    }
+    throw new Error(`تعذر جلب السيرفرات من Discord (HTTP ${resp.status}).`);
   }
 
   const raw = (await resp.json()) as Array<{
@@ -107,13 +111,18 @@ export async function applyBlueprintToGuild(
   channelsCreated: number;
   steps: ApplyStepResult[];
 }> {
-  const botToken = process.env['DISCORD_BOT_TOKEN'];
+  const botToken = getEnvValue('DISCORD_BOT_TOKEN');
   if (!botToken) {
     throw new Error('BOT_TOKEN_MISSING');
   }
 
   const guildResp = await discordBotRequest(`/guilds/${encodeURIComponent(guildId)}`, botToken);
   if (!guildResp.ok) {
+    if (guildResp.status === 401) {
+      throw new Error(
+        'توكن البوت DISCORD_BOT_TOKEN غير صالح أو تم إعادة توليده. حدّث القيمة في المتغيرات البيئية.',
+      );
+    }
     if (guildResp.status === 404 || guildResp.status === 403) {
       throw new Error('البوت غير مضاف لهذا السيرفر أو لا يملك الصلاحيات الكافية.');
     }

@@ -17,10 +17,12 @@ import type {
   ServerBlueprint,
 } from '../types/discord';
 import { generateDiscordJsDeployScript } from '../lib/blueprint';
+import { readJson } from '../lib/http';
 
 interface ConnectBotViewProps {
   blueprint: ServerBlueprint;
   configStatus: ConfigStatus | null;
+  configError: string | null;
   connected: boolean;
   user: DiscordUser | null;
   guilds: DiscordGuild[];
@@ -33,6 +35,7 @@ interface ConnectBotViewProps {
 export function ConnectBotView({
   blueprint,
   configStatus,
+  configError,
   connected,
   user,
   guilds,
@@ -88,7 +91,7 @@ export function ConnectBotView({
     setConnecting(true);
     try {
       const resp = await fetch('/api/auth/url', { credentials: 'include' });
-      const data = (await resp.json()) as { url?: string; error?: string };
+      const data = await readJson<{ url?: string; error?: string }>(resp);
       if (!resp.ok || !data.url) {
         setConnecting(false);
         setAuthError(data.error || 'تعذر بدء تسجيل الدخول عبر Discord.');
@@ -208,6 +211,12 @@ export function ConnectBotView({
             </div>
           </div>
         </div>
+
+        {configError && (
+          <div role="alert" className="rounded-lg bg-rose-500/10 border border-rose-500/25 p-3 text-xs text-rose-200">
+            {configError}
+          </div>
+        )}
 
         {authError && (
           <div role="alert" className="rounded-lg bg-rose-500/10 border border-rose-500/25 p-3 text-xs text-rose-200">
