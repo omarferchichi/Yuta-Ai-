@@ -29,10 +29,20 @@ export async function readJson<T>(resp: Response): Promise<T> {
   } catch {
     const contentType = resp.headers.get('content-type') || '';
     const looksLikeHtml = contentType.includes('text/html') || /^\s*</.test(text);
+    if (looksLikeHtml) {
+      throw new ApiResponseError(
+        `الخادم أرجع صفحة HTML بدلاً من JSON (رمز ${resp.status}). غالباً مسار الـ API غير مربوط بالخادم بشكل صحيح.`,
+        resp.status,
+      );
+    }
+    if (resp.status === 504 || resp.status === 502 || resp.status === 503) {
+      throw new ApiResponseError(
+        'استغرق الخادم وقتاً أطول من اللازم ولم يكمل الطلب. أعد المحاولة بوصف أقصر.',
+        resp.status,
+      );
+    }
     throw new ApiResponseError(
-      looksLikeHtml
-        ? `الخادم أرجع صفحة HTML بدلاً من JSON (رمز ${resp.status}). غالباً مسار الـ API غير مربوط بالخادم بشكل صحيح.`
-        : `تعذر قراءة استجابة الخادم بصيغة JSON (رمز ${resp.status}).`,
+      `تعذر قراءة استجابة الخادم بصيغة JSON (رمز ${resp.status}).`,
       resp.status,
     );
   }

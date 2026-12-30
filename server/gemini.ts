@@ -9,12 +9,21 @@ import { normalizeBlueprint } from '../src/lib/blueprint.js';
 import { getEnvValue } from './env.js';
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const FALLBACK_GEMINI_MODEL = 'gemini-helium';
+const FALLBACK_GEMINI_MODEL = 'gemini-flash-latest';
+
+// Vercel functions cap out at 60s; keep each upstream attempt well below that so
+// the route always gets a chance to answer with JSON instead of a platform 504.
+const GEMINI_REQUEST_TIMEOUT_MS = 20_000;
+const GEMINI_TOTAL_BUDGET_MS = 45_000;
 
 let cachedClient: GoogleGenAI | null = null;
 
 function getModelId(): string {
   return getEnvValue('GEMINI_MODEL') || DEFAULT_GEMINI_MODEL;
+}
+
+function isGeminiAuthError(raw: string): boolean {
+  return /api[ _-]?key|401|403|permission_denied|unauthenticated|invalid.*key/i.test(raw);
 }
 
 async function createFastInteraction(
@@ -30,8 +39,13 @@ async function createFastInteraction(
       ? [primaryModel]
       : [primaryModel, FALLBACK_GEMINI_MODEL];
 
+  const startedAt = Date.now();
+
   let lastError: unknown;
-  for (const model of candidates) {
+  for (const [index, model] of candidates.entries()) {
+    if (index > 0 && Date.now() - startedAt > GEMINI_TOTAL_BUDGET_MS) {
+      break;
+    }
     try {
       return await ai.interactions.create({
         ...params,
@@ -45,8 +59,8 @@ async function createFastInteraction(
     } catch (err) {
       lastError = err;
       const raw = err instanceof Error ? err.message : String(err);
-      // Only fall back when the primary model is unavailable/unsupported on this account
-      if (!/model|404|not[ _-]?found|unsupported/i.test(raw) || model === FALLBACK_GEMINI_MODEL) {
+      // Bad credentials fail the same way on every model, so stop immediately.
+      if (isGeminiAuthError(raw)) {
         throw err;
       }
     }
@@ -64,7 +78,13 @@ function getAiClient(): GoogleGenAI {
   if (!cachedClient) {
     cachedClient = new GoogleGenAI({
       apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+        // The SDK defaults to 5 hidden retries with backoff, which can exceed
+        // the function timeout; we handle retries ourselves by switching models.
+        timeout: GEMINI_REQUEST_TIMEOUT_MS,
+        retryOptions: { attempts: 1 },
+      },
     });
   }
   return cachedClient;
@@ -81,7 +101,7 @@ function toFriendlyGeminiError(err: unknown): Error {
       'استغرق الذكاء الاصطناعي وقتاً أطول من اللازم. جرّب وصفاً أقصر وأعد المحاولة.',
     );
   }
-  if (/api[ _-]?key|401|403|permission_denied|unauthenticated|invalid.*key/i.test(raw)) {
+  if (isGeminiAuthError(raw)) {
     return new Error(
       'مفتاح GEMINI_API_KEY غير صالح أو غير مفعّل. تحقق من قيمته في المتغيرات البيئية.',
     );
