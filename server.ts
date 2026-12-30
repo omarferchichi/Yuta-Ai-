@@ -474,6 +474,14 @@ app.post('/api/logs', (req, res) => {
   res.json({ log });
 });
 
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('Unhandled server error:', err);
+  if (res.headersSent) return;
+  res.status(500).json({
+    error: err instanceof Error ? err.message : 'حدث خطأ داخلي في الخادم.',
+  });
+});
+
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
   if (process.env['NODE_ENV'] !== 'production') {
